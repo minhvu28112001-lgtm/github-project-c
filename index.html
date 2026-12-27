@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>GitHub Project C</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: grid;
+        place-items: center;
+        background: #090b10;
+        color: #f5f7fb;
+      }
+
+      main {
+        width: min(100vw, 1280px);
+        height: min(100vh, 720px);
+        display: grid;
+        grid-template-rows: auto 1fr;
+        background: #11151d;
+      }
+
+      header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 1rem;
+        min-height: 52px;
+        padding: 10px 14px;
+        border-bottom: 1px solid #252c38;
+      }
+
+      h1 {
+        margin: 0;
+        font-size: 16px;
+        font-weight: 650;
+      }
+
+      #fullscreen {
+        border: 1px solid #3b4657;
+        border-radius: 6px;
+        padding: 7px 10px;
+        background: #1b222e;
+        color: inherit;
+        cursor: pointer;
+      }
+
+      #storage-note {
+        color: #aab4c3;
+        font-size: 12px;
+      }
+
+      #game {
+        position: relative;
+        min-height: 0;
+        display: grid;
+        place-items: center;
+        overflow: hidden;
+      }
+
+      canvas {
+        width: 100%;
+        height: 100%;
+        max-width: 1280px;
+        max-height: 720px;
+        background: #000;
+      }
+
+      #loading {
+        position: absolute;
+        left: 50%;
+        top: 50%;
+        min-width: 220px;
+        transform: translate(-50%, -50%);
+        text-align: center;
+      }
+
+      progress {
+        width: 220px;
+        height: 12px;
+      }
+    </style>
+  </head>
+  <body>
+    <main id="game-root">
+      <header>
+        <h1>GitHub Project C</h1>
+        <span id="storage-note">Progress is saved locally in this browser</span>
+        <button id="fullscreen" type="button">Fullscreen</button>
+      </header>
+      <section id="game">
+        <canvas id="unity-canvas"></canvas>
+        <div id="loading">
+          <progress id="progress" max="100" value="0"></progress>
+          <div id="progress-label">Loading 0%</div>
+        </div>
+      </section>
+    </main>
+
+    <script src="github-project-c.loader.js"></script>
+    <script>
+      const canvas = document.querySelector("#unity-canvas");
+      const loading = document.querySelector("#loading");
+      const progress = document.querySelector("#progress");
+      const progressLabel = document.querySelector("#progress-label");
+      const root = document.querySelector("#game-root");
+
+      createUnityInstance(canvas, {
+        dataUrl: "github-project-c.data",
+        frameworkUrl: "github-project-c.framework.js",
+        codeUrl: "github-project-c.wasm",
+        streamingAssetsUrl: "StreamingAssets",
+        companyName: "My project C",
+        productName: "GitHub Project C",
+        productVersion: "1.0",
+        showBanner: (message, level) => {
+          console[level === "error" ? "error" : "warn"](message);
+        }
+      }, value => {
+        const percent = Math.round(value * 100);
+        progress.value = percent;
+        progressLabel.textContent = `Loading ${percent}%`;
+      }).then(() => {
+        loading.remove();
+      }).catch(error => {
+        progressLabel.textContent = "Unable to start the game";
+        console.error(error);
+      });
+
+      document.querySelector("#fullscreen").addEventListener("click", () => {
+        if (root.requestFullscreen) {
+          root.requestFullscreen();
+        }
+      });
+    </script>
+  </body>
+</html>
