@@ -61,6 +61,47 @@
         font-size: 12px;
       }
 
+      #storage-controls {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+
+      #storage-controls input {
+        width: 180px;
+        border: 1px solid #3b4657;
+        border-radius: 6px;
+        padding: 7px 8px;
+        background: #0e131b;
+        color: inherit;
+      }
+
+      #storage-controls button {
+        border: 1px solid #3b4657;
+        border-radius: 6px;
+        padding: 7px 10px;
+        background: #1b222e;
+        color: inherit;
+        cursor: pointer;
+      }
+
+      #storage-status {
+        position: absolute;
+        right: 10px;
+        bottom: 10px;
+        max-width: 320px;
+        z-index: 3;
+        border: 1px solid #3b4657;
+        border-radius: 6px;
+        padding: 8px 10px;
+        background: rgba(9, 11, 16, 0.92);
+        font-size: 12px;
+      }
+
+      #import-save {
+        display: none;
+      }
+
       #game {
         position: relative;
         min-height: 0;
@@ -97,7 +138,13 @@
       <header>
         <h1>GitHub Project C</h1>
         <span id="storage-note">Progress is saved locally in this browser</span>
-        <button id="fullscreen" type="button">Fullscreen</button>
+        <div id="storage-controls">
+          <input id="player-id" aria-label="Player ID" maxlength="64" />
+          <button id="export-save" type="button">Export save</button>
+          <button id="import-save-button" type="button">Import save</button>
+          <input id="import-save" type="file" accept=".json,application/json" />
+          <button id="fullscreen" type="button">Fullscreen</button>
+        </div>
       </header>
       <section id="game">
         <canvas id="unity-canvas"></canvas>
@@ -105,6 +152,7 @@
           <progress id="progress" max="100" value="0"></progress>
           <div id="progress-label">Loading 0%</div>
         </div>
+        <div id="storage-status"></div>
       </section>
     </main>
 
@@ -115,27 +163,185 @@
       const progress = document.querySelector("#progress");
       const progressLabel = document.querySelector("#progress-label");
       const root = document.querySelector("#game-root");
+      const playerIdInput = document.querySelector("#player-id");
+      const storageStatus = document.querySelector("#storage-status");
 
-      createUnityInstance(canvas, {
-        dataUrl: "github-project-c.data",
-        frameworkUrl: "github-project-c.framework.js",
-        codeUrl: "github-project-c.wasm",
-        streamingAssetsUrl: "StreamingAssets",
-        companyName: "My project C",
-        productName: "GitHub Project C",
-        productVersion: "1.0",
-        showBanner: (message, level) => {
-          console[level === "error" ? "error" : "warn"](message);
+      let unityInstance = null;
+      const getStoredPlayerId = () => {
+        const existing = localStorage.getItem("github-project-c.player-id");
+        if (existing) return existing;
+        const id = "player-" + crypto.randomUUID();
+        localStorage.setItem("github-project-c.player-id", id);
+        return id;
+      };
+
+      playerIdInput.value = getStoredPlayerId();
+      playerIdInput.addEventListener("change", () => {
+        const id = playerIdInput.value.trim();
+        if (!id) {
+          playerIdInput.value = getStoredPlayerId();
+          return;
         }
-      }, value => {
-        const percent = Math.round(value * 100);
-        progress.value = percent;
-        progressLabel.textContent = `Loading ${percent}%`;
-      }).then(() => {
-        loading.remove();
-      }).catch(error => {
-        progressLabel.textContent = "Unable to start the game";
-        console.error(error);
+        localStorage.setItem("github-project-c.player-id", id);
+        storageStatus.textContent = `Player ID: ${id}. Export saves to move progress to another browser.`;
+      });
+
+      const bytesToBase64 = bytes => {
+        let binary = "";
+        const chunkSize = 0x8000;
+        for (let i = 0; i < bytes.length; i += chunkSize) {
+          binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+        }
+        return btoa(binary);
+      };
+
+      const base64ToBytes = value => {
+        const binary = atob(value);
+        const bytes = new Uint8Array(binary.length);
+        for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+        return bytes;
+      };
+
+      const openUnityDatabase = () => new Promise((resolve, reject) => {
+        const request = indexedDB.open("/idbfs", 21);
+        request.onerror = () => reject(request.error);
+        request.onsuccess = () => resolve(request.result);
+        request.onupgradeneeded = event => {
+          const db = event.target.result;
+          let store;
+          if (db.objectStoreNames.contains("FILE_DATA")) {
+            store = event.target.transaction.objectStore("FILE_DATA");
+          } else {
+            store = db.createObjectStore("FILE_DATA");
+          }
+          if (!store.indexNames.contains("timestamp")) {
+            store.createIndex("timestamp", "timestamp", { unique: false });
+          }
+        };
+      });
+
+      const syncUnityStorage = () => {
+        if (unityInstance?.Module?.JS_FileSystem_Sync) {
+          unityInstance.Module.JS_FileSystem_Sync();
+        }
+      };
+
+      window.addEventListener("pagehide", syncUnityStorage);
+      document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState === "hidden") syncUnityStorage();
+      });
+
+      async function startUnity() {
+        try {
+          unityInstance = await createUnityInstance(canvas, {
+            dataUrl: "github-project-c.data",
+            frameworkUrl: "github-project-c.framework.js",
+            codeUrl: "github-project-c.wasm",
+            streamingAssetsUrl: "StreamingAssets",
+            companyName: "My project C",
+            productName: "GitHub Project C",
+            productVersion: "1.0",
+            autoSyncPersistentDataPath: true,
+            showBanner: (message, level) => {
+              console[level === "error" ? "error" : "warn"](message);
+            }
+          }, value => {
+            const percent = Math.round(value * 100);
+            progress.value = percent;
+            progressLabel.textContent = `Loading ${percent}%`;
+          });
+          loading.remove();
+        } catch (error) {
+          progressLabel.textContent = "Unable to start the game";
+          console.error(error);
+        }
+      }
+
+      startUnity();
+
+      document.querySelector("#export-save").addEventListener("click", async () => {
+        syncUnityStorage();
+        await new Promise(resolve => setTimeout(resolve, 250));
+        const db = await openUnityDatabase();
+        const records = await new Promise((resolve, reject) => {
+          const transaction = db.transaction("FILE_DATA", "readonly");
+          const store = transaction.objectStore("FILE_DATA");
+          const keysRequest = store.getAllKeys();
+          const valuesRequest = store.getAll();
+          transaction.oncomplete = () => resolve(keysRequest.result.map((key, index) => {
+            const value = valuesRequest.result[index];
+            const data = value?.contents instanceof Uint8Array
+              ? value.contents
+              : new Uint8Array(value?.contents?.buffer || value?.contents || 0);
+            return {
+              key,
+              timestamp: value?.timestamp ?? null,
+              contents: bytesToBase64(data)
+            };
+          }));
+          transaction.onerror = () => reject(transaction.error);
+        });
+        db.close();
+        const payload = {
+          format: "github-project-c-save",
+          version: 1,
+          playerId: playerIdInput.value.trim(),
+          exportedAt: new Date().toISOString(),
+          records
+        };
+        const blob = new Blob([JSON.stringify(payload)], { type: "application/json" });
+        const downloadUrl = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = downloadUrl;
+        link.download = `${payload.playerId}-github-project-c-save.json`;
+        link.click();
+        URL.revokeObjectURL(downloadUrl);
+        storageStatus.textContent = `Exported ${records.length} saved records for ${payload.playerId}.`;
+      });
+
+      document.querySelector("#import-save-button").addEventListener("click", () => {
+        document.querySelector("#import-save").click();
+      });
+
+      document.querySelector("#import-save").addEventListener("change", async event => {
+        const file = event.target.files[0];
+        if (!file) return;
+        try {
+          const payload = JSON.parse(await file.text());
+          if (payload.format !== "github-project-c-save" || !Array.isArray(payload.records)) {
+            throw new Error("This is not a GitHub Project C save export.");
+          }
+          const db = await openUnityDatabase();
+          await new Promise((resolve, reject) => {
+            const transaction = db.transaction("FILE_DATA", "readwrite");
+            const store = transaction.objectStore("FILE_DATA");
+            store.clear();
+            transaction.oncomplete = () => resolve();
+            transaction.onerror = () => reject(transaction.error);
+          });
+          await new Promise((resolve, reject) => {
+            const transaction = db.transaction("FILE_DATA", "readwrite");
+            const store = transaction.objectStore("FILE_DATA");
+            for (const record of payload.records) {
+              store.put({
+                timestamp: record.timestamp ?? Date.now(),
+                contents: base64ToBytes(record.contents)
+              }, record.key);
+            }
+            transaction.oncomplete = () => resolve();
+            transaction.onerror = () => reject(transaction.error);
+          });
+          db.close();
+          if (payload.playerId) {
+            playerIdInput.value = payload.playerId;
+            localStorage.setItem("github-project-c.player-id", payload.playerId);
+          }
+          storageStatus.textContent = `Imported ${payload.records.length} saved records. Reloading...`;
+          setTimeout(() => location.reload(), 500);
+        } catch (error) {
+          storageStatus.textContent = `Import failed: ${error.message}`;
+          console.error(error);
+        }
       });
 
       document.querySelector("#fullscreen").addEventListener("click", () => {

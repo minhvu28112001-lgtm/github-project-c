@@ -12,4 +12,6 @@ Open `http://localhost:8080`. Unity WebGL builds should be served over HTTP; ope
 
 ## Public hosting
 
-This project is intended for GitHub Pages. Game save data is stored in the player's browser and is not uploaded to a shared server.
+This project is hosted on GitHub Pages. Unity persistent data is synchronized to IndexedDB in the player's browser.
+
+GitHub Pages is static hosting and cannot store or export private player records to a central server. The page provides a player ID and save export/import controls so progress can be backed up or moved between browsers. Central server storage requires a database and authentication backend.
